@@ -1,0 +1,2 @@
+-- Phase 1 establishes Flyway ownership of the database.
+-- Domain tables are intentionally introduced in later phases.
