@@ -8,9 +8,12 @@ import com.payflow.idempotency.IdempotencyRecord;
 import com.payflow.idempotency.IdempotencyService;
 import com.payflow.idempotency.MissingIdempotencyKeyException;
 import com.payflow.ledger.LedgerService;
+import com.payflow.payment.event.PaymentEventPublisher;
+import com.payflow.payment.event.PaymentSucceededEvent;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Instant;
 import java.util.UUID;
 
 @Service
@@ -23,17 +26,20 @@ public class PaymentService {
     private final PaymentRepository paymentRepository;
     private final LedgerService ledgerService;
     private final IdempotencyService idempotencyService;
+    private final PaymentEventPublisher paymentEventPublisher;
 
     public PaymentService(
             AccountRepository accountRepository,
             PaymentRepository paymentRepository,
             LedgerService ledgerService,
-            IdempotencyService idempotencyService
+            IdempotencyService idempotencyService,
+            PaymentEventPublisher paymentEventPublisher
     ) {
         this.accountRepository = accountRepository;
         this.paymentRepository = paymentRepository;
         this.ledgerService = ledgerService;
         this.idempotencyService = idempotencyService;
+        this.paymentEventPublisher = paymentEventPublisher;
     }
 
     @Transactional
@@ -98,6 +104,10 @@ public class PaymentService {
         ledgerService.postPaymentLedgerEntries(payment);
         payment.setStatus(PaymentStatus.SUCCESS);
 
+        // TODO Phase 7: replace direct Kafka publishing with the Outbox Pattern so payment,
+        // ledger, and event persistence commit atomically before asynchronous publication.
+        paymentEventPublisher.publishPaymentSucceeded(toPaymentSucceededEvent(payment));
+
         return toResponse(payment);
     }
 
@@ -115,6 +125,21 @@ public class PaymentService {
                 payment.getCurrency(),
                 payment.getStatus(),
                 payment.getCreatedAt()
+        );
+    }
+
+    private PaymentSucceededEvent toPaymentSucceededEvent(Payment payment) {
+        return new PaymentSucceededEvent(
+                UUID.randomUUID(),
+                PaymentSucceededEvent.TYPE,
+                payment.getId(),
+                payment.getPaymentReference(),
+                payment.getPayerAccount().getId(),
+                payment.getMerchantAccount().getId(),
+                payment.getAmount(),
+                payment.getCurrency(),
+                payment.getStatus(),
+                Instant.now()
         );
     }
 }

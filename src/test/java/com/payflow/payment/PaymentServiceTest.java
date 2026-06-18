@@ -10,6 +10,7 @@ import com.payflow.idempotency.IdempotencyRecord;
 import com.payflow.idempotency.IdempotencyService;
 import com.payflow.idempotency.MissingIdempotencyKeyException;
 import com.payflow.ledger.LedgerService;
+import com.payflow.payment.event.PaymentEventPublisher;
 import jakarta.validation.Validation;
 import jakarta.validation.Validator;
 import org.junit.jupiter.api.BeforeEach;
@@ -38,6 +39,7 @@ class PaymentServiceTest {
     private PaymentRepository paymentRepository;
     private LedgerService ledgerService;
     private IdempotencyService idempotencyService;
+    private PaymentEventPublisher paymentEventPublisher;
     private PaymentService paymentService;
 
     @BeforeEach
@@ -46,7 +48,14 @@ class PaymentServiceTest {
         paymentRepository = mock(PaymentRepository.class);
         ledgerService = mock(LedgerService.class);
         idempotencyService = mock(IdempotencyService.class);
-        paymentService = new PaymentService(accountRepository, paymentRepository, ledgerService, idempotencyService);
+        paymentEventPublisher = mock(PaymentEventPublisher.class);
+        paymentService = new PaymentService(
+                accountRepository,
+                paymentRepository,
+                ledgerService,
+                idempotencyService,
+                paymentEventPublisher
+        );
     }
 
     @Test

@@ -7,11 +7,14 @@ import com.payflow.account.AccountType;
 import com.payflow.ledger.LedgerEntry;
 import com.payflow.ledger.LedgerEntryRepository;
 import com.payflow.ledger.LedgerEntryType;
+import com.payflow.payment.event.PaymentEventPublisher;
+import com.payflow.payment.event.PaymentSucceededEvent;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
+import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
@@ -21,6 +24,8 @@ import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.verify;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -40,6 +45,9 @@ class PaymentProcessingIntegrationTest {
     @Autowired
     private LedgerEntryRepository ledgerEntryRepository;
 
+    @MockBean
+    private PaymentEventPublisher paymentEventPublisher;
+
     @Test
     void processPaymentCreatesBalancedLedgerEntriesAndReturnsSuccess() throws Exception {
         UUID payerAccountId = createAccount("Customer", AccountType.CUSTOMER);
@@ -50,6 +58,8 @@ class PaymentProcessingIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.paymentId").value(paymentId.toString()))
                 .andExpect(jsonPath("$.status").value("SUCCESS"));
+
+        verify(paymentEventPublisher).publishPaymentSucceeded(any(PaymentSucceededEvent.class));
 
         List<LedgerEntry> entries = ledgerEntryRepository.findByPaymentId(paymentId);
 

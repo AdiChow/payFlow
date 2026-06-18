@@ -16,9 +16,21 @@ spring:
     enabled: true
     locations: classpath:db/migration
     baseline-on-migrate: true
+  kafka:
+    bootstrap-servers: ${SPRING_KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.springframework.kafka.support.serializer.JsonSerializer
+      properties:
+        spring.json.add.type.headers: false
 
 server:
   port: ${SERVER_PORT:8080}
+
+payflow:
+  kafka:
+    topics:
+      payment-succeeded: ${PAYFLOW_KAFKA_TOPIC_PAYMENT_SUCCEEDED:payment.succeeded}
 
 management:
   endpoints:

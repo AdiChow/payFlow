@@ -5,8 +5,11 @@ import com.payflow.account.AccountStatus;
 import com.payflow.account.AccountType;
 import com.payflow.idempotency.IdempotencyService;
 import com.payflow.ledger.LedgerEntry;
+import com.payflow.ledger.LedgerImbalanceException;
 import com.payflow.ledger.LedgerEntryType;
 import com.payflow.ledger.LedgerService;
+import com.payflow.payment.event.PaymentEventPublisher;
+import com.payflow.payment.event.PaymentSucceededEvent;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -20,6 +23,7 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentCaptor.forClass;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -29,17 +33,20 @@ class PaymentProcessingServiceTest {
 
     private PaymentRepository paymentRepository;
     private LedgerService ledgerService;
+    private PaymentEventPublisher paymentEventPublisher;
     private PaymentService paymentService;
 
     @BeforeEach
     void setUp() {
         paymentRepository = mock(PaymentRepository.class);
         ledgerService = mock(LedgerService.class);
+        paymentEventPublisher = mock(PaymentEventPublisher.class);
         paymentService = new PaymentService(
                 mock(com.payflow.account.AccountRepository.class),
                 paymentRepository,
                 ledgerService,
-                mock(IdempotencyService.class)
+                mock(IdempotencyService.class),
+                paymentEventPublisher
         );
     }
 
@@ -71,6 +78,32 @@ class PaymentProcessingServiceTest {
                 .getAmount();
         assertThat(debitAmount).isEqualByComparingTo(creditAmount);
         verify(ledgerService).postPaymentLedgerEntries(payment);
+        verify(paymentEventPublisher).publishPaymentSucceeded(any(PaymentSucceededEvent.class));
+    }
+
+    @Test
+    void processInitiatedPaymentPublishesPaymentSucceededEventWithPaymentDetails() {
+        Payment payment = payment(PaymentStatus.INITIATED);
+
+        when(paymentRepository.findById(payment.getId())).thenReturn(Optional.of(payment));
+        when(ledgerService.postPaymentLedgerEntries(payment)).thenReturn(ledgerEntries(payment));
+
+        paymentService.processPayment(payment.getId());
+
+        var eventCaptor = forClass(PaymentSucceededEvent.class);
+        verify(paymentEventPublisher).publishPaymentSucceeded(eventCaptor.capture());
+
+        PaymentSucceededEvent event = eventCaptor.getValue();
+        assertThat(event.eventId()).isNotNull();
+        assertThat(event.eventType()).isEqualTo(PaymentSucceededEvent.TYPE);
+        assertThat(event.paymentId()).isEqualTo(payment.getId());
+        assertThat(event.paymentReference()).isEqualTo(payment.getPaymentReference());
+        assertThat(event.payerAccountId()).isEqualTo(payment.getPayerAccount().getId());
+        assertThat(event.merchantAccountId()).isEqualTo(payment.getMerchantAccount().getId());
+        assertThat(event.amount()).isEqualByComparingTo(payment.getAmount());
+        assertThat(event.currency()).isEqualTo("INR");
+        assertThat(event.status()).isEqualTo(PaymentStatus.SUCCESS);
+        assertThat(event.occurredAt()).isNotNull();
     }
 
     @Test
@@ -82,6 +115,7 @@ class PaymentProcessingServiceTest {
                 .isInstanceOf(PaymentNotFoundException.class)
                 .hasMessageContaining(paymentId.toString());
         verify(ledgerService, never()).postPaymentLedgerEntries(any(Payment.class));
+        verify(paymentEventPublisher, never()).publishPaymentSucceeded(any(PaymentSucceededEvent.class));
     }
 
     @Test
@@ -93,6 +127,7 @@ class PaymentProcessingServiceTest {
                 .isInstanceOf(InvalidPaymentStateException.class)
                 .hasMessageContaining("SUCCESS");
         verify(ledgerService, never()).postPaymentLedgerEntries(any(Payment.class));
+        verify(paymentEventPublisher, never()).publishPaymentSucceeded(any(PaymentSucceededEvent.class));
     }
 
     @Test
@@ -104,6 +139,7 @@ class PaymentProcessingServiceTest {
                 .isInstanceOf(InvalidPaymentStateException.class)
                 .hasMessageContaining("FAILED");
         verify(ledgerService, never()).postPaymentLedgerEntries(any(Payment.class));
+        verify(paymentEventPublisher, never()).publishPaymentSucceeded(any(PaymentSucceededEvent.class));
     }
 
     @Test
@@ -115,6 +151,7 @@ class PaymentProcessingServiceTest {
                 .isInstanceOf(InvalidPaymentStateException.class)
                 .hasMessageContaining("PROCESSING");
         verify(ledgerService, never()).postPaymentLedgerEntries(any(Payment.class));
+        verify(paymentEventPublisher, never()).publishPaymentSucceeded(any(PaymentSucceededEvent.class));
     }
 
     @Test
@@ -125,6 +162,20 @@ class PaymentProcessingServiceTest {
         assertThatThrownBy(() -> paymentService.processPayment(payment.getId()))
                 .isInstanceOf(InvalidPaymentStateException.class);
         verify(ledgerService, never()).postPaymentLedgerEntries(any(Payment.class));
+        verify(paymentEventPublisher, never()).publishPaymentSucceeded(any(PaymentSucceededEvent.class));
+    }
+
+    @Test
+    void ledgerImbalanceDoesNotPublishEvent() {
+        Payment payment = payment(PaymentStatus.INITIATED);
+
+        when(paymentRepository.findById(payment.getId())).thenReturn(Optional.of(payment));
+        when(ledgerService.postPaymentLedgerEntries(payment)).thenThrow(new LedgerImbalanceException("Ledger is imbalanced"));
+
+        assertThatThrownBy(() -> paymentService.processPayment(payment.getId()))
+                .isInstanceOf(LedgerImbalanceException.class);
+
+        verify(paymentEventPublisher, never()).publishPaymentSucceeded(any(PaymentSucceededEvent.class));
     }
 
     private Payment payment(PaymentStatus status) {
