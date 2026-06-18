@@ -2,7 +2,9 @@ package com.payflow.common.exception;
 
 import com.payflow.account.AccountNotFoundException;
 import com.payflow.common.dto.ApiErrorResponse;
+import com.payflow.ledger.LedgerImbalanceException;
 import com.payflow.payment.InvalidPaymentException;
+import com.payflow.payment.InvalidPaymentStateException;
 import com.payflow.payment.PaymentNotFoundException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.ConstraintViolationException;
@@ -74,6 +76,21 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(InvalidPaymentException.class)
     public ResponseEntity<ApiErrorResponse> handleInvalidPayment(
             InvalidPaymentException exception,
+            HttpServletRequest request
+    ) {
+        ApiErrorResponse response = ApiErrorResponse.of(
+                HttpStatus.BAD_REQUEST.value(),
+                HttpStatus.BAD_REQUEST.getReasonPhrase(),
+                exception.getMessage(),
+                request.getRequestURI()
+        );
+
+        return ResponseEntity.badRequest().body(response);
+    }
+
+    @ExceptionHandler({InvalidPaymentStateException.class, LedgerImbalanceException.class})
+    public ResponseEntity<ApiErrorResponse> handleInvalidPaymentState(
+            RuntimeException exception,
             HttpServletRequest request
     ) {
         ApiErrorResponse response = ApiErrorResponse.of(

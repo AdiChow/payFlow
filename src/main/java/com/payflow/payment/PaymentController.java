@@ -32,4 +32,9 @@ public class PaymentController {
     public PaymentResponse getPayment(@PathVariable UUID id) {
         return paymentService.getPayment(id);
     }
+
+    @PostMapping("/{id}/process")
+    public PaymentResponse processPayment(@PathVariable UUID id) {
+        return paymentService.processPayment(id);
+    }
 }

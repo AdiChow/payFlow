@@ -3,6 +3,7 @@ package com.payflow.payment;
 import com.payflow.account.Account;
 import com.payflow.account.AccountNotFoundException;
 import com.payflow.account.AccountRepository;
+import com.payflow.ledger.LedgerService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -16,10 +17,16 @@ public class PaymentService {
 
     private final AccountRepository accountRepository;
     private final PaymentRepository paymentRepository;
+    private final LedgerService ledgerService;
 
-    public PaymentService(AccountRepository accountRepository, PaymentRepository paymentRepository) {
+    public PaymentService(
+            AccountRepository accountRepository,
+            PaymentRepository paymentRepository,
+            LedgerService ledgerService
+    ) {
         this.accountRepository = accountRepository;
         this.paymentRepository = paymentRepository;
+        this.ledgerService = ledgerService;
     }
 
     @Transactional
@@ -49,6 +56,24 @@ public class PaymentService {
     public PaymentResponse getPayment(UUID paymentId) {
         Payment payment = paymentRepository.findById(paymentId)
                 .orElseThrow(() -> new PaymentNotFoundException(paymentId));
+
+        return toResponse(payment);
+    }
+
+    @Transactional
+    public PaymentResponse processPayment(UUID paymentId) {
+        Payment payment = paymentRepository.findById(paymentId)
+                .orElseThrow(() -> new PaymentNotFoundException(paymentId));
+
+        if (payment.getStatus() != PaymentStatus.INITIATED) {
+            throw new InvalidPaymentStateException(
+                    "Only INITIATED payments can be processed. Current status: " + payment.getStatus()
+            );
+        }
+
+        payment.setStatus(PaymentStatus.PROCESSING);
+        ledgerService.postPaymentLedgerEntries(payment);
+        payment.setStatus(PaymentStatus.SUCCESS);
 
         return toResponse(payment);
     }

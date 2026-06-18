@@ -5,6 +5,7 @@ import com.payflow.account.AccountNotFoundException;
 import com.payflow.account.AccountRepository;
 import com.payflow.account.AccountStatus;
 import com.payflow.account.AccountType;
+import com.payflow.ledger.LedgerService;
 import jakarta.validation.Validation;
 import jakarta.validation.Validator;
 import org.junit.jupiter.api.BeforeEach;
@@ -27,13 +28,15 @@ class PaymentServiceTest {
 
     private AccountRepository accountRepository;
     private PaymentRepository paymentRepository;
+    private LedgerService ledgerService;
     private PaymentService paymentService;
 
     @BeforeEach
     void setUp() {
         accountRepository = mock(AccountRepository.class);
         paymentRepository = mock(PaymentRepository.class);
-        paymentService = new PaymentService(accountRepository, paymentRepository);
+        ledgerService = mock(LedgerService.class);
+        paymentService = new PaymentService(accountRepository, paymentRepository, ledgerService);
     }
 
     @Test
