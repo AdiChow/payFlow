@@ -31,6 +31,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @Transactional
 class PaymentControllerIntegrationTest {
 
+    private static final String IDEMPOTENCY_HEADER = "Idempotency-Key";
+
     @Autowired
     private MockMvc mockMvc;
 
@@ -50,6 +52,7 @@ class PaymentControllerIntegrationTest {
         PaymentRequest request = new PaymentRequest(payer.getId(), merchant.getId(), new BigDecimal("1000.00"));
 
         String responseBody = mockMvc.perform(post("/api/payments")
+                        .header(IDEMPOTENCY_HEADER, "payment-create-001")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isCreated())
@@ -67,6 +70,78 @@ class PaymentControllerIntegrationTest {
         JsonNode response = objectMapper.readTree(responseBody);
         UUID paymentId = UUID.fromString(response.get("paymentId").asText());
         assertThat(paymentRepository.findById(paymentId)).isPresent();
+    }
+
+    @Test
+    void postPaymentsRequiresIdempotencyKey() throws Exception {
+        Account payer = accountRepository.save(new Account("Payer", AccountType.CUSTOMER, AccountStatus.ACTIVE));
+        Account merchant = accountRepository.save(new Account("Merchant", AccountType.MERCHANT, AccountStatus.ACTIVE));
+        PaymentRequest request = new PaymentRequest(payer.getId(), merchant.getId(), new BigDecimal("1000.00"));
+
+        mockMvc.perform(post("/api/payments")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("Idempotency-Key header is required"));
+    }
+
+    @Test
+    void repeatSamePaymentRequestWithSameIdempotencyKeyReturnsOriginalPayment() throws Exception {
+        Account payer = accountRepository.save(new Account("Payer", AccountType.CUSTOMER, AccountStatus.ACTIVE));
+        Account merchant = accountRepository.save(new Account("Merchant", AccountType.MERCHANT, AccountStatus.ACTIVE));
+        PaymentRequest request = new PaymentRequest(payer.getId(), merchant.getId(), new BigDecimal("1000.00"));
+
+        String firstResponseBody = mockMvc.perform(post("/api/payments")
+                        .header(IDEMPOTENCY_HEADER, "payment-create-replay")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isCreated())
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
+
+        long paymentCountAfterFirstRequest = paymentRepository.count();
+
+        String secondResponseBody = mockMvc.perform(post("/api/payments")
+                        .header(IDEMPOTENCY_HEADER, "payment-create-replay")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isOk())
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
+
+        JsonNode firstResponse = objectMapper.readTree(firstResponseBody);
+        JsonNode secondResponse = objectMapper.readTree(secondResponseBody);
+
+        assertThat(secondResponse.get("paymentId").asText()).isEqualTo(firstResponse.get("paymentId").asText());
+        assertThat(secondResponse.get("paymentReference").asText())
+                .isEqualTo(firstResponse.get("paymentReference").asText());
+        assertThat(paymentRepository.count()).isEqualTo(paymentCountAfterFirstRequest);
+    }
+
+    @Test
+    void repeatSameIdempotencyKeyWithChangedAmountReturnsConflict() throws Exception {
+        Account payer = accountRepository.save(new Account("Payer", AccountType.CUSTOMER, AccountStatus.ACTIVE));
+        Account merchant = accountRepository.save(new Account("Merchant", AccountType.MERCHANT, AccountStatus.ACTIVE));
+        PaymentRequest firstRequest = new PaymentRequest(payer.getId(), merchant.getId(), new BigDecimal("1000.00"));
+        PaymentRequest changedRequest = new PaymentRequest(payer.getId(), merchant.getId(), new BigDecimal("2000.00"));
+
+        mockMvc.perform(post("/api/payments")
+                        .header(IDEMPOTENCY_HEADER, "payment-create-conflict")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(firstRequest)))
+                .andExpect(status().isCreated());
+
+        long paymentCountAfterFirstRequest = paymentRepository.count();
+
+        mockMvc.perform(post("/api/payments")
+                        .header(IDEMPOTENCY_HEADER, "payment-create-conflict")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(changedRequest)))
+                .andExpect(status().isConflict());
+
+        assertThat(paymentRepository.count()).isEqualTo(paymentCountAfterFirstRequest);
     }
 
     @Test
@@ -99,6 +174,7 @@ class PaymentControllerIntegrationTest {
         Account merchant = accountRepository.save(new Account("Merchant", AccountType.MERCHANT, AccountStatus.ACTIVE));
 
         mockMvc.perform(post("/api/payments")
+                        .header(IDEMPOTENCY_HEADER, "payment-create-invalid-amount")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of(
                                 "payerAccountId", payer.getId(),

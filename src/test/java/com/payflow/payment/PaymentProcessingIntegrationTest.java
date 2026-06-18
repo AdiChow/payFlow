@@ -111,6 +111,7 @@ class PaymentProcessingIntegrationTest {
     private UUID createPayment(UUID payerAccountId, UUID merchantAccountId, BigDecimal amount) throws Exception {
         PaymentRequest request = new PaymentRequest(payerAccountId, merchantAccountId, amount);
         String responseBody = mockMvc.perform(post("/api/payments")
+                        .header("Idempotency-Key", "process-payment-" + UUID.randomUUID())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isCreated())

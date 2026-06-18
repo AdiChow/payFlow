@@ -3,6 +3,10 @@ package com.payflow.payment;
 import com.payflow.account.Account;
 import com.payflow.account.AccountNotFoundException;
 import com.payflow.account.AccountRepository;
+import com.payflow.idempotency.IdempotencyConflictException;
+import com.payflow.idempotency.IdempotencyRecord;
+import com.payflow.idempotency.IdempotencyService;
+import com.payflow.idempotency.MissingIdempotencyKeyException;
 import com.payflow.ledger.LedgerService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -18,19 +22,36 @@ public class PaymentService {
     private final AccountRepository accountRepository;
     private final PaymentRepository paymentRepository;
     private final LedgerService ledgerService;
+    private final IdempotencyService idempotencyService;
 
     public PaymentService(
             AccountRepository accountRepository,
             PaymentRepository paymentRepository,
-            LedgerService ledgerService
+            LedgerService ledgerService,
+            IdempotencyService idempotencyService
     ) {
         this.accountRepository = accountRepository;
         this.paymentRepository = paymentRepository;
         this.ledgerService = ledgerService;
+        this.idempotencyService = idempotencyService;
     }
 
     @Transactional
-    public PaymentResponse createPayment(PaymentRequest request) {
+    public PaymentCreationResult createPayment(String idempotencyKey, PaymentRequest request) {
+        if (idempotencyKey == null || idempotencyKey.isBlank()) {
+            throw new MissingIdempotencyKeyException();
+        }
+
+        String requestHash = idempotencyService.hashPaymentRequest(request, DEFAULT_CURRENCY);
+        IdempotencyRecord existingRecord = idempotencyService.findByKey(idempotencyKey).orElse(null);
+        if (existingRecord != null) {
+            if (!existingRecord.getRequestHash().equals(requestHash)) {
+                throw new IdempotencyConflictException(idempotencyKey);
+            }
+
+            return new PaymentCreationResult(toResponse(existingRecord.getPayment()), true);
+        }
+
         if (request.payerAccountId().equals(request.merchantAccountId())) {
             throw new InvalidPaymentException("Payer and merchant accounts must be different");
         }
@@ -49,7 +70,9 @@ public class PaymentService {
                 PaymentStatus.INITIATED
         );
 
-        return toResponse(paymentRepository.save(payment));
+        Payment savedPayment = paymentRepository.save(payment);
+        idempotencyService.save(idempotencyKey, requestHash, savedPayment);
+        return new PaymentCreationResult(toResponse(savedPayment), false);
     }
 
     @Transactional(readOnly = true)

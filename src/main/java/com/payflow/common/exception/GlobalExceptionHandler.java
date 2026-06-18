@@ -2,6 +2,8 @@ package com.payflow.common.exception;
 
 import com.payflow.account.AccountNotFoundException;
 import com.payflow.common.dto.ApiErrorResponse;
+import com.payflow.idempotency.IdempotencyConflictException;
+import com.payflow.idempotency.MissingIdempotencyKeyException;
 import com.payflow.ledger.LedgerImbalanceException;
 import com.payflow.payment.InvalidPaymentException;
 import com.payflow.payment.InvalidPaymentStateException;
@@ -86,6 +88,36 @@ public class GlobalExceptionHandler {
         );
 
         return ResponseEntity.badRequest().body(response);
+    }
+
+    @ExceptionHandler(MissingIdempotencyKeyException.class)
+    public ResponseEntity<ApiErrorResponse> handleMissingIdempotencyKey(
+            MissingIdempotencyKeyException exception,
+            HttpServletRequest request
+    ) {
+        ApiErrorResponse response = ApiErrorResponse.of(
+                HttpStatus.BAD_REQUEST.value(),
+                HttpStatus.BAD_REQUEST.getReasonPhrase(),
+                exception.getMessage(),
+                request.getRequestURI()
+        );
+
+        return ResponseEntity.badRequest().body(response);
+    }
+
+    @ExceptionHandler(IdempotencyConflictException.class)
+    public ResponseEntity<ApiErrorResponse> handleIdempotencyConflict(
+            IdempotencyConflictException exception,
+            HttpServletRequest request
+    ) {
+        ApiErrorResponse response = ApiErrorResponse.of(
+                HttpStatus.CONFLICT.value(),
+                HttpStatus.CONFLICT.getReasonPhrase(),
+                exception.getMessage(),
+                request.getRequestURI()
+        );
+
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(response);
     }
 
     @ExceptionHandler({InvalidPaymentStateException.class, LedgerImbalanceException.class})

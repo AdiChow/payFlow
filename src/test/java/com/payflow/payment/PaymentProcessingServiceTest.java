@@ -3,6 +3,7 @@ package com.payflow.payment;
 import com.payflow.account.Account;
 import com.payflow.account.AccountStatus;
 import com.payflow.account.AccountType;
+import com.payflow.idempotency.IdempotencyService;
 import com.payflow.ledger.LedgerEntry;
 import com.payflow.ledger.LedgerEntryType;
 import com.payflow.ledger.LedgerService;
@@ -34,7 +35,12 @@ class PaymentProcessingServiceTest {
     void setUp() {
         paymentRepository = mock(PaymentRepository.class);
         ledgerService = mock(LedgerService.class);
-        paymentService = new PaymentService(mock(com.payflow.account.AccountRepository.class), paymentRepository, ledgerService);
+        paymentService = new PaymentService(
+                mock(com.payflow.account.AccountRepository.class),
+                paymentRepository,
+                ledgerService,
+                mock(IdempotencyService.class)
+        );
     }
 
     @Test
